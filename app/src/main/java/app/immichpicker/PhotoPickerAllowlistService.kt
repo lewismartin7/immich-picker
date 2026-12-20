@@ -16,7 +16,6 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
     private val userId = packageUid / PER_USER_RANGE
     private val allowlist = PhotoPickerAllowlist(
         context.packageName,
-        readBase = ::readBase,
         clearImmichSelection = ::clearImmichSelection,
         deviceConfig = ::deviceConfig,
     )
@@ -30,7 +29,12 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
     override fun isAllowlisted(): Boolean = forApp { allowlist.isAllowlisted() }
 
     @Synchronized
-    override fun setAllowlisted(enabled: Boolean): Boolean = forApp { allowlist.setAllowlisted(enabled) }
+    override fun allowlist(): String? = forApp { allowlist.allowlist() }
+
+    @Synchronized
+    override fun removeFromAllowlist(createdOverride: String?) = forApp {
+        allowlist.removeFromAllowlist(createdOverride)
+    }
 
     private fun <T> forApp(action: () -> T): T {
         if (Binder.getCallingUid() != packageUid) throw SecurityException()
@@ -39,18 +43,6 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
         } catch (e: IOException) {
             throw IllegalStateException(e.message)
         }
-    }
-
-    private fun readBase(): String? {
-        val result = shellCommand("content", listOf(
-            "call", "--uri", "content://settings", "--method", "GET_config",
-            "--arg", "mediaprovider/allowed_cloud_providers",
-        ))
-        val output = result.value.orEmpty()
-        if (!output.startsWith("Result: Bundle[{value=") || !output.endsWith("}]")) {
-            throw IOException("Could not read the base Photo Picker allowlist.\n${result.details}")
-        }
-        return output.removePrefix("Result: Bundle[{value=").removeSuffix("}]").takeUnless { it == "null" }
     }
 
     private fun clearImmichSelection() {
