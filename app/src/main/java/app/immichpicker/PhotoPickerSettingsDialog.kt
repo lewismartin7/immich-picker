@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -91,6 +92,7 @@ internal fun PhotoPickerSettingsDialog(activity: ComponentActivity, close: () ->
         val args = Shizuku.UserServiceArgs(ComponentName(activity, PhotoPickerAllowlistService::class.java))
             .daemon(false)
             .tag(serviceName)
+            .version(3)
             .processNameSuffix(serviceName)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -146,7 +148,7 @@ internal fun PhotoPickerSettingsDialog(activity: ComponentActivity, close: () ->
                     allowlisted == false -> "Immich Picker is not allowlisted."
                     else -> shizuku.message
                 })
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { SelectionContainer { Text(it, color = MaterialTheme.colorScheme.error) } }
                 when (shizuku) {
                     ShizukuState.PermissionNeeded -> Button(onClick = {
                         error = null
