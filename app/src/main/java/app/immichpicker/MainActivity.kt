@@ -12,6 +12,7 @@ import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,6 +37,8 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.enableEdgeToEdge(window)
+        val systemBars = WindowCompat.getInsetsController(window, window.decorView)
         if (Build.VERSION.SDK_INT < 33 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 3) {
             val provider = ComponentName(packageName, "$packageName.ImmichCloudProvider")
             if (packageManager.getComponentEnabledSetting(provider) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
@@ -66,7 +70,12 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         setContent {
-            MaterialTheme {
+            val darkTheme = isSystemInDarkTheme()
+            SideEffect {
+                systemBars.isAppearanceLightStatusBars = !darkTheme
+                systemBars.isAppearanceLightNavigationBars = !darkTheme
+            }
+            MaterialTheme(colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()) {
                 Surface(Modifier.fillMaxSize()) {
                     var library by rememberSaveable { mutableStateOf(!review) }
                     if (library) {
