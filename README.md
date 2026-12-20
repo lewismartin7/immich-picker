@@ -4,7 +4,7 @@ Browse an Immich library and pick photos or videos from stock Android apps that 
 
 ## Install and connect
 
-1. Download the `immich-picker-debug` artifact from a successful [Android APK workflow run](https://github.com/lewismartin7/immich-picker/actions/workflows/android.yml) and unzip it. Open `app-debug.apk` on the phone, or enable USB debugging and run `adb install -r app-debug.apk`.
+1. Download `app-release.apk` from a [GitHub Release](https://github.com/lewismartin7/immich-picker/releases) or the `immich-picker-release` artifact from a successful [Android APK workflow run](https://github.com/lewismartin7/immich-picker/actions/workflows/android.yml). Open `app-release.apk` on the phone, or enable USB debugging and run `adb install -r app-release.apk`. If you previously installed an older `app-debug.apk` signed with an ephemeral CI key, uninstall it once before installing the signed release APK; future signed builds update in place and preserve your Immich connection.
 2. In Immich, create an API key with these read-only permissions: `user.read`, `album.read`, `asset.read`, `asset.view`, `asset.download`.
 3. Open **Immich Picker**. Enter the server’s HTTPS URL (for example, `https://photos.example.com`) and the API key, then tap **Connect**. The phone must be able to reach the server and trust its TLS certificate. The app stores the connection encrypted with Android Keystore.
 
@@ -43,3 +43,23 @@ Use JDK 17, Android SDK Platform 37.0 and Build Tools 36.0.0. The minimum suppor
 ./gradlew assembleDebug testDebugUnitTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+### Release signing and versioning
+
+CI assigns a monotonically increasing `versionCode` from `github.run_number` (and strips the leading `v` from `v*` tags for `versionName`). To sign release APKs consistently in GitHub Actions without committing a keystore, generate a keystore once and store it in repository **Settings → Secrets and variables → Actions**:
+
+```sh
+keytool -genkeypair -v -keystore immich-picker-release.jks -storetype PKCS12 \
+  -alias immich-picker -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=Immich Picker"
+base64 -w 0 immich-picker-release.jks
+```
+
+Add these four Actions secrets:
+
+- `SIGNING_KEYSTORE_BASE64`: single-line base64 output of the `.jks` file
+- `SIGNING_STORE_PASSWORD`: keystore password
+- `SIGNING_KEY_ALIAS`: key alias (for example, `immich-picker`)
+- `SIGNING_KEY_PASSWORD`: key password (same as keystore password for PKCS12)
+
+Keep a backup of the `.jks` file and passwords outside the repository. Local release builds accept the same values via `SIGNING_STORE_FILE`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`, `VERSION_CODE`, and `VERSION_NAME` environment variables (or matching Gradle properties).

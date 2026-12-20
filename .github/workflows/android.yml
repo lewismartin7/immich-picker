@@ -20,8 +20,126 @@ jobs:
         with:
           packages: 'platforms;android-37.0 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew assembleDebug testDebugUnitTest
-      - uses: actions/upload-artifact@v4
+
+      - name: Check signing secrets
+        id: signing
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          count=0
+          [ -n "$SIGNING_KEYSTORE_BASE64" ] && count=$((count + 1))
+          [ -n "$SIGNING_STORE_PASSWORD" ] && count=$((count + 1))
+          [ -n "$SIGNING_KEY_ALIAS" ] && count=$((count + 1))
+          [ -n "$SIGNING_KEY_PASSWORD" ] && count=$((count + 1))
+          if [ "$count" -eq 4 ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [ "$count" -eq 0 ]; then
+            if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+              echo "::error::Release tags require SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD secrets."
+              exit 1
+            fi
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Incomplete signing secrets: set all four of SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD."
+            exit 1
+          fi
+
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          version_code="${GITHUB_RUN_NUMBER}"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            version_name="${GITHUB_REF_NAME#v}"
+          else
+            base_version="$(sed -nE 's/^app\.versionName=//p' gradle.properties | head -n1)"
+            base_version="${base_version:-0.3.0}"
+            version_name="${base_version}-ci.${version_code}"
+          fi
+          echo "code=${version_code}" >> "$GITHUB_OUTPUT"
+          echo "name=${version_name}" >> "$GITHUB_OUTPUT"
+
+      - name: Build debug APK and run unit tests
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: ./gradlew assembleDebug testDebugUnitTest
+
+      - name: Build and verify signed release APK
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && steps.signing.outputs.configured == 'true'
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keystore_path="${RUNNER_TEMP}/release.jks"
+          trap 'rm -f "$keystore_path"' EXIT
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$keystore_path"
+          chmod 600 "$keystore_path"
+
+          SIGNING_STORE_FILE="$keystore_path" ./gradlew assembleRelease
+
+          apk="app/build/outputs/apk/release/app-release.apk"
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          badging="$("${ANDROID_HOME}/build-tools/36.0.0/aapt2" dump badging "$apk")"
+          echo "$badging" | head -n 1
+          echo "$badging" | grep -q "versionCode='${VERSION_CODE}'"
+          echo "$badging" | grep -q "versionName='${VERSION_NAME}'"
+
+      - name: Upload signed release APK
+        if: steps.signing.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: immich-picker-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Smoke-test release signing without secrets
+        if: steps.signing.outputs.configured != 'true'
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          keystore_path="${RUNNER_TEMP}/ephemeral-test.jks"
+          apk="app/build/outputs/apk/release/app-release.apk"
+          trap 'rm -f "$keystore_path" "$apk"' EXIT
+
+          keytool -genkeypair -v \
+            -keystore "$keystore_path" \
+            -storetype PKCS12 \
+            -storepass test-store-pass \
+            -alias test-key \
+            -keypass test-store-pass \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 1 \
+            -dname "CN=CI Smoke Test"
+
+          SIGNING_STORE_FILE="$keystore_path" \
+          SIGNING_STORE_PASSWORD="test-store-pass" \
+          SIGNING_KEY_ALIAS="test-key" \
+          SIGNING_KEY_PASSWORD="test-store-pass" \
+          ./gradlew assembleRelease
+
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          badging="$("${ANDROID_HOME}/build-tools/36.0.0/aapt2" dump badging "$apk")"
+          echo "$badging" | head -n 1
+          echo "$badging" | grep -q "versionCode='${VERSION_CODE}'"
+          echo "$badging" | grep -q "versionName='${VERSION_NAME}'"
+
+      - name: Upload debug APK (signing secrets not configured)
+        if: steps.signing.outputs.configured != 'true'
+        uses: actions/upload-artifact@v4
         with:
           name: immich-picker-debug
           path: app/build/outputs/apk/debug/app-debug.apk
