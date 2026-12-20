@@ -87,9 +87,11 @@ internal fun PhotoPickerSettingsDialog(activity: ComponentActivity, close: () ->
         allowlisted = null
         if (shizuku != ShizukuState.Ready) return@DisposableEffect onDispose {}
         error = null
+        val serviceName = "picker_allowlist_${activity.applicationInfo.uid}"
         val args = Shizuku.UserServiceArgs(ComponentName(activity, PhotoPickerAllowlistService::class.java))
             .daemon(false)
-            .processNameSuffix("picker_allowlist")
+            .tag(serviceName)
+            .processNameSuffix(serviceName)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 error = null
