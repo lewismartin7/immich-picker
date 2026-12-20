@@ -6,12 +6,13 @@ import android.os.Process
 import androidx.annotation.Keep
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 @Keep
 class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub() {
     private val packageUid = context.applicationInfo.uid
-    private val allowlist = PhotoPickerAllowlist(context.packageName, ::deviceConfig)
+    private val allowlist = PhotoPickerAllowlist(context.packageName, deviceConfig = ::deviceConfig)
 
     override fun destroy() {
         if (Binder.getCallingUid() != Process.myUid()) throw SecurityException()
@@ -33,17 +34,33 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
         }
     }
 
-    private fun deviceConfig(args: List<String>): String {
-        val process = ProcessBuilder(listOf("/system/bin/device_config") + args)
-            .redirectErrorStream(true).start()
+    private fun deviceConfig(args: List<String>): DeviceConfigResult {
+        val command = args.joinToString(" ")
+        val process = try {
+            ProcessBuilder(listOf("/system/bin/device_config") + args).redirectErrorStream(true).start()
+        } catch (e: IOException) {
+            throw IOException("Could not start device_config $command: ${e.message}", e)
+        }
+        val output = StringBuffer()
+        val reader = thread(isDaemon = true) {
+            runCatching {
+                process.inputStream.bufferedReader().use { input ->
+                    val buffer = CharArray(1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.append(buffer, 0, minOf(count, 4096 - output.length))
+                    }
+                }
+            }
+        }
         try {
             if (!process.waitFor(3, TimeUnit.SECONDS)) {
-                throw IOException("Android did not respond to the Photo Picker allowlist request.")
+                throw IOException("device_config $command timed out: $output")
             }
-            if (process.exitValue() != 0) {
-                throw IOException("Android rejected the Photo Picker allowlist request.")
-            }
-            return process.inputStream.bufferedReader().use { it.readText().trimEnd('\r', '\n') }
+            reader.join(1_000)
+            if (reader.isAlive) throw IOException("Could not read device_config $command output: $output")
+            return DeviceConfigResult(command, process.exitValue(), output.toString().trimEnd('\r', '\n'))
         } finally {
             process.destroyForcibly()
         }
