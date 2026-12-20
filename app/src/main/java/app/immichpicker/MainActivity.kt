@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.enableEdgeToEdge(window)
         val systemBars = WindowCompat.getInsetsController(window, window.decorView)
-        if (Build.VERSION.SDK_INT < 33 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 3) {
+        if (Build.VERSION.SDK_INT < 33 && supportsCloudPicker()) {
             val provider = ComponentName(packageName, "$packageName.ImmichCloudProvider")
             if (packageManager.getComponentEnabledSetting(provider) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                 packageManager.setComponentEnabledSetting(provider, PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
         var connection by remember { mutableStateOf<Connection?>(null) }
         var initializing by remember { mutableStateOf(true) }
         var editing by rememberSaveable { mutableStateOf(false) }
+        var showPhotoPicker by rememberSaveable { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(store) {
             try {
@@ -113,7 +114,9 @@ class MainActivity : ComponentActivity() {
         val current = connection
         when {
             initializing -> Column(Modifier.safeDrawingPadding().padding(24.dp)) { CircularProgressIndicator() }
-            current == null || editing -> SetupScreen(current?.server.orEmpty(), error) { server, key ->
+            current == null || editing -> SetupScreen(current?.server.orEmpty(), error,
+                openPhotoPicker = if (pick == null && supportsCloudPicker()) ({ showPhotoPicker = true }) else null,
+            ) { server, key ->
                 val updated = Connection(server, key)
                 withContext(Dispatchers.IO) {
                     updated.api().validate()
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity() {
                 })
             }
         }
+        if (showPhotoPicker) PhotoPickerSettingsDialog(this) { showPhotoPicker = false }
     }
 
     private suspend fun deliverSelection(api: ImmichApi, assets: List<Asset>, requestedMime: String?) {
@@ -180,6 +184,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun supportsCloudPicker(): Boolean =
+    Build.VERSION.SDK_INT >= 33 || SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 3
+
 internal data class PickRequest(val type: String?, val mime: String?, val multiple: Boolean)
 
 internal fun Asset.mimeType(): String =
@@ -199,7 +206,12 @@ internal fun Exception.userMessage(): String = when (this) {
 }
 
 @Composable
-private fun SetupScreen(initialServer: String, initialError: String?, save: suspend (String, String) -> Unit) {
+private fun SetupScreen(
+    initialServer: String,
+    initialError: String?,
+    openPhotoPicker: (() -> Unit)?,
+    save: suspend (String, String) -> Unit,
+) {
     var server by rememberSaveable { mutableStateOf(initialServer) }
     var apiKey by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -229,5 +241,8 @@ private fun SetupScreen(initialServer: String, initialError: String?, save: susp
                 }
             }
         }) { Text(if (busy) "Connecting…" else "Connect") }
+        openPhotoPicker?.let {
+            TextButton(onClick = it, enabled = !busy) { Text("Photo Picker cloud media") }
+        }
     }
 }
