@@ -14,7 +14,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -217,7 +219,10 @@ private fun SetupScreen(
     var busy by remember { mutableStateOf(false) }
     var error by remember(initialError) { mutableStateOf(initialError) }
     val scope = rememberCoroutineScope()
-    Column(Modifier.safeDrawingPadding().imePadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text("Connect to Immich", style = MaterialTheme.typography.headlineSmall)
         Text("Enter your server’s HTTPS URL and a read-only API key.")
         OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server URL") },
