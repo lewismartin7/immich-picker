@@ -13,7 +13,7 @@ class PhotoPickerAllowlistTest {
     private var overrideError: DeviceConfigResult? = null
     private var acceptWrites = true
     private val commands = mutableListOf<List<String>>()
-    private val allowlist = PhotoPickerAllowlist(packageName, waitForReadback = {}) { args ->
+    private val allowlist = PhotoPickerAllowlist(packageName, waitForReadback = {}, readBase = { config[allowlistKey] }) { args ->
         commands += args
         val command = args.joinToString(" ")
         val output = when (args[0]) {
@@ -114,6 +114,16 @@ class PhotoPickerAllowlistTest {
         val error = assertThrows(IOException::class.java) { allowlist.setAllowlisted(true) }
         assertTrue(error.message.orEmpty().contains("already has a local Photo Picker allowlist override"))
         assertEquals("first.provider", sticky)
+    }
+
+    @Test
+    fun removalPreservesProvidersAddedToTheLocalOverride() {
+        supportsOverride = true
+        config[allowlistKey] = "first.provider,latest.provider"
+        sticky = "first.provider,$packageName,external.provider"
+        assertFalse(allowlist.setAllowlisted(false))
+        assertEquals("first.provider,external.provider,latest.provider", sticky)
+        assertFalse(commands.any { it[0] == "clear_override" })
     }
 
     @Test

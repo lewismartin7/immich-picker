@@ -12,7 +12,7 @@ import kotlin.system.exitProcess
 @Keep
 class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub() {
     private val packageUid = context.applicationInfo.uid
-    private val allowlist = PhotoPickerAllowlist(context.packageName, deviceConfig = ::deviceConfig)
+    private val allowlist = PhotoPickerAllowlist(context.packageName, readBase = ::readBase, deviceConfig = ::deviceConfig)
 
     override fun destroy() {
         if (Binder.getCallingUid() != Process.myUid()) throw SecurityException()
@@ -34,12 +34,26 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
         }
     }
 
-    private fun deviceConfig(args: List<String>): DeviceConfigResult {
+    private fun readBase(): String? {
+        val result = shellCommand("content", listOf(
+            "call", "--uri", "content://settings", "--method", "GET_config",
+            "--arg", "mediaprovider/allowed_cloud_providers",
+        ))
+        val output = result.value.orEmpty()
+        if (!output.startsWith("Result: Bundle[{value=") || !output.endsWith("}]")) {
+            throw IOException("Could not read the base Photo Picker allowlist.\n${result.details}")
+        }
+        return output.removePrefix("Result: Bundle[{value=").removeSuffix("}]").takeUnless { it == "null" }
+    }
+
+    private fun deviceConfig(args: List<String>): DeviceConfigResult = shellCommand("device_config", args)
+
+    private fun shellCommand(executable: String, args: List<String>): DeviceConfigResult {
         val command = args.joinToString(" ")
         val process = try {
-            ProcessBuilder(listOf("/system/bin/device_config") + args).redirectErrorStream(true).start()
+            ProcessBuilder(listOf("/system/bin/$executable") + args).redirectErrorStream(true).start()
         } catch (e: IOException) {
-            throw IOException("Could not start device_config $command: ${e.message}", e)
+            throw IOException("Could not start $executable $command: ${e.message}", e)
         }
         val output = StringBuffer()
         val reader = thread(isDaemon = true) {
@@ -56,11 +70,11 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
         }
         try {
             if (!process.waitFor(3, TimeUnit.SECONDS)) {
-                throw IOException("device_config $command timed out: $output")
+                throw IOException("$executable $command timed out: $output")
             }
             reader.join(1_000)
-            if (reader.isAlive) throw IOException("Could not read device_config $command output: $output")
-            return DeviceConfigResult(command, process.exitValue(), output.toString().trimEnd('\r', '\n'))
+            if (reader.isAlive) throw IOException("Could not read $executable $command output: $output")
+            return DeviceConfigResult(command, process.exitValue(), output.toString().trimEnd('\r', '\n'), executable)
         } finally {
             process.destroyForcibly()
         }

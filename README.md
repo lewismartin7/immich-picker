@@ -25,7 +25,7 @@ The APK includes a `CloudMediaProvider` for Android 13+ and compatible older ver
 3. Tap **Grant Shizuku access**, approve the request, then tap **Allowlist Immich Picker**.
 4. Tap **Open Photo Picker settings** and select **Immich Picker** as the cloud provider.
 
-Immich Picker uses Android’s local override for the Photo Picker allowlist when supported. It keeps the current provider entries and prevents a server refresh from replacing that one setting without disabling device-wide DeviceConfig sync. To undo it, start Shizuku again if needed and tap **Remove from allowlist**. This clears the local override so Android uses its current server list again.
+Immich Picker uses Android’s local override for the Photo Picker allowlist when supported. It keeps the current provider entries and prevents a server refresh from replacing that one setting without disabling device-wide DeviceConfig sync. To undo it, start Shizuku again if needed and tap **Remove from allowlist**. Android uses its current server list again unless the local override has additional providers to preserve.
 
 This is an unsupported Android override. On devices without the local override command, Immich Picker attempts a regular allowlist write, which Android may reset. Pixel and Galaxy firmware may reject the commands or disable Photo Picker cloud media. If a write fails, the dialog shows Android’s diagnostic output; if Immich Picker still doesn’t appear after reopening Photo Picker settings, use **Browse**. This setup only affects the system Photo Picker, not Google Photos’ own library.
 

@@ -5,6 +5,7 @@ import java.io.IOException
 internal class PhotoPickerAllowlist(
     private val packageName: String,
     private val waitForReadback: () -> Unit = { Thread.sleep(150) },
+    private val readBase: () -> String?,
     private val deviceConfig: (List<String>) -> DeviceConfigResult,
 ) {
     fun isAllowlisted(): Boolean = diagnose { packageName in entries(get(ALLOWLIST)) }
@@ -32,11 +33,20 @@ internal class PhotoPickerAllowlist(
         } else if (current.any(::isImmichEntry)) {
             val existing = run("get", OVERRIDES, "$NAMESPACE:$ALLOWLIST").value
             if (existing != null && entries(existing).any(::isImmichEntry)) {
-                val clear = run("clear_override", NAMESPACE, ALLOWLIST)
-                clear.value
-                verify(clear, namespace = OVERRIDES, key = "$NAMESPACE:$ALLOWLIST") { it == null }
-                // Clearing the local override reveals the current server value again.
-                removeFromBase(entries(get(ALLOWLIST)))
+                val base = entries(readBase())
+                val remaining = entries(existing).filterNot(::isImmichEntry)
+                if (remaining.any { it !in base }) {
+                    val updated = (remaining + base.filterNot(::isImmichEntry).filterNot { it in remaining })
+                        .joinToString(",")
+                    val write = run("override", NAMESPACE, ALLOWLIST, updated)
+                    write.value
+                    verify(write) { it == updated }
+                } else {
+                    val clear = run("clear_override", NAMESPACE, ALLOWLIST)
+                    clear.value
+                    verify(clear, namespace = OVERRIDES, key = "$NAMESPACE:$ALLOWLIST") { it == null }
+                    removeFromBase(entries(get(ALLOWLIST)))
+                }
             } else {
                 removeFromBase(current)
             }
@@ -104,8 +114,13 @@ internal class PhotoPickerAllowlist(
     }
 }
 
-internal data class DeviceConfigResult(val command: String, val exitCode: Int, val output: String) {
-    val details: String get() = "device_config $command (exit $exitCode): ${output.ifEmpty { "(no output)" }}"
+internal data class DeviceConfigResult(
+    val command: String,
+    val exitCode: Int,
+    val output: String,
+    val executable: String = "device_config",
+) {
+    val details: String get() = "$executable $command (exit $exitCode): ${output.ifEmpty { "(no output)" }}"
 
     val unsupported: Boolean get() = output.startsWith("Invalid command", ignoreCase = true) ||
         output.startsWith("Unknown command", ignoreCase = true)
