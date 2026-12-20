@@ -6,9 +6,10 @@ internal class PhotoPickerAllowlist(
     private val packageName: String,
     private val waitForReadback: () -> Unit = { Thread.sleep(150) },
     private val readBase: () -> String?,
+    private val clearImmichSelection: () -> Unit,
     private val deviceConfig: (List<String>) -> DeviceConfigResult,
 ) {
-    fun isAllowlisted(): Boolean = diagnose { packageName in entries(get(ALLOWLIST)) }
+    fun isAllowlisted(): Boolean = diagnose { entries(get(ALLOWLIST)).any(::isImmichEntry) }
 
     fun setAllowlisted(enabled: Boolean): Boolean = diagnose {
         val current = entries(get(ALLOWLIST))
@@ -30,28 +31,35 @@ internal class PhotoPickerAllowlist(
                     verify(write) { it == updated }
                 }
             }
-        } else if (current.any(::isImmichEntry)) {
-            val existing = run("get", OVERRIDES, "$NAMESPACE:$ALLOWLIST").value
-            if (existing != null && entries(existing).any(::isImmichEntry)) {
-                val base = entries(readBase())
-                val remaining = entries(existing).filterNot(::isImmichEntry)
-                if (remaining.any { it !in base }) {
-                    val updated = (remaining + base.filterNot(::isImmichEntry).filterNot { it in remaining })
-                        .joinToString(",")
-                    val write = run("override", NAMESPACE, ALLOWLIST, updated)
-                    write.value
-                    verify(write) { it == updated }
-                } else {
-                    val clear = run("clear_override", NAMESPACE, ALLOWLIST)
-                    clear.value
-                    verify(clear, namespace = OVERRIDES, key = "$NAMESPACE:$ALLOWLIST") { it == null }
-                    removeFromBase(entries(get(ALLOWLIST)))
-                }
-            } else {
-                removeFromBase(current)
+        } else {
+            if (current.any(::isImmichEntry)) {
+                removeFromAllowlist(current)
             }
+            clearImmichSelection()
         }
         enabled
+    }
+
+    private fun removeFromAllowlist(current: List<String>) {
+        val existing = run("get", OVERRIDES, "$NAMESPACE:$ALLOWLIST").value
+        if (existing != null && entries(existing).any(::isImmichEntry)) {
+            val base = entries(readBase())
+            val remaining = entries(existing).filterNot(::isImmichEntry)
+            if (remaining.any { it !in base }) {
+                val updated = (remaining + base.filterNot(::isImmichEntry).filterNot { it in remaining })
+                    .joinToString(",")
+                val write = run("override", NAMESPACE, ALLOWLIST, updated)
+                write.value
+                verify(write) { it == updated }
+            } else {
+                val clear = run("clear_override", NAMESPACE, ALLOWLIST)
+                clear.value
+                verify(clear, namespace = OVERRIDES, key = "$NAMESPACE:$ALLOWLIST") { it == null }
+                removeFromBase(entries(get(ALLOWLIST)))
+            }
+        } else {
+            removeFromBase(current)
+        }
     }
 
     private fun removeFromBase(current: List<String>) {

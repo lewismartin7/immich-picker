@@ -12,7 +12,14 @@ import kotlin.system.exitProcess
 @Keep
 class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub() {
     private val packageUid = context.applicationInfo.uid
-    private val allowlist = PhotoPickerAllowlist(context.packageName, readBase = ::readBase, deviceConfig = ::deviceConfig)
+    private val providerAuthority = "${context.packageName}.cloud"
+    private val userId = packageUid / PER_USER_RANGE
+    private val allowlist = PhotoPickerAllowlist(
+        context.packageName,
+        readBase = ::readBase,
+        clearImmichSelection = ::clearImmichSelection,
+        deviceConfig = ::deviceConfig,
+    )
 
     override fun destroy() {
         if (Binder.getCallingUid() != Process.myUid()) throw SecurityException()
@@ -46,6 +53,22 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
         return output.removePrefix("Result: Bundle[{value=").removeSuffix("}]").takeUnless { it == "null" }
     }
 
+    private fun clearImmichSelection() {
+        val selected = mediaCall("get_cloud_provider")
+        val value = selected.value.orEmpty()
+        if (!value.startsWith("Result: Bundle[{get_cloud_provider_result=") || !value.endsWith("}]")) {
+            throw IOException("Could not check the selected Photo Picker provider.\n${selected.details}")
+        }
+        if (value != "Result: Bundle[{get_cloud_provider_result=$providerAuthority}]") return
+        val cleared = mediaCall("set_cloud_provider", "--extra", "cloud_provider:n:")
+        if (cleared.value != "Result: Bundle[{set_cloud_provider_result=true}]") {
+            throw IOException("Could not deselect Immich Picker.\n${cleared.details}")
+        }
+    }
+
+    private fun mediaCall(method: String, vararg args: String): DeviceConfigResult =
+        shellCommand("content", listOf("call", "--user", userId.toString(), "--uri", "content://media", "--method", method) + args)
+
     private fun deviceConfig(args: List<String>): DeviceConfigResult = shellCommand("device_config", args)
 
     private fun shellCommand(executable: String, args: List<String>): DeviceConfigResult {
@@ -78,5 +101,9 @@ class PhotoPickerAllowlistService(context: Context) : IPhotoPickerAllowlist.Stub
         } finally {
             process.destroyForcibly()
         }
+    }
+
+    private companion object {
+        const val PER_USER_RANGE = 100_000
     }
 }

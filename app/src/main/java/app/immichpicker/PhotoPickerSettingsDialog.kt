@@ -92,7 +92,7 @@ internal fun PhotoPickerSettingsDialog(activity: ComponentActivity, close: () ->
         val args = Shizuku.UserServiceArgs(ComponentName(activity, PhotoPickerAllowlistService::class.java))
             .daemon(false)
             .tag(serviceName)
-            .version(2)
+            .version(3)
             .processNameSuffix(serviceName)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {

@@ -13,7 +13,16 @@ class PhotoPickerAllowlistTest {
     private var overrideError: DeviceConfigResult? = null
     private var acceptWrites = true
     private val commands = mutableListOf<List<String>>()
-    private val allowlist = PhotoPickerAllowlist(packageName, waitForReadback = {}, readBase = { config[allowlistKey] }) { args ->
+    private var selectionCleared = false
+    private val allowlist = PhotoPickerAllowlist(
+        packageName,
+        waitForReadback = {},
+        readBase = { config[allowlistKey] },
+        clearImmichSelection = {
+            assertFalse((sticky ?: config[allowlistKey]).orEmpty().split(",").contains(packageName))
+            selectionCleared = true
+        },
+    ) { args ->
         commands += args
         val command = args.joinToString(" ")
         val output = when (args[0]) {
@@ -124,6 +133,7 @@ class PhotoPickerAllowlistTest {
         assertFalse(allowlist.setAllowlisted(false))
         assertEquals("first.provider,external.provider,latest.provider", sticky)
         assertFalse(commands.any { it[0] == "clear_override" })
+        assertTrue(selectionCleared)
     }
 
     @Test
