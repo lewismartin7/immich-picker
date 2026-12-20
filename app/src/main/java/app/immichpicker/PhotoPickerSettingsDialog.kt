@@ -2,6 +2,7 @@ package app.immichpicker
 
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -32,6 +33,7 @@ import rikka.shizuku.Shizuku
 private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 private const val PERMISSION_REQUEST = 301
 private const val PICKER_SETTINGS = "android.provider.action.PICK_IMAGES_SETTINGS"
+private const val CREATED_OVERRIDE = "created_override"
 
 private enum class ShizukuState(val message: String) {
     NotInstalled("Install Shizuku to change the Photo Picker allowlist."),
@@ -52,6 +54,7 @@ internal fun PhotoPickerSettingsDialog(activity: ComponentActivity, close: () ->
     var refresh by remember { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val preferences = remember(activity) { activity.getSharedPreferences("photo_picker", Context.MODE_PRIVATE) }
 
     DisposableEffect(activity) {
         fun checkShizuku() {
@@ -92,7 +95,7 @@ internal fun PhotoPickerSettingsDialog(activity: ComponentActivity, close: () ->
         val args = Shizuku.UserServiceArgs(ComponentName(activity, PhotoPickerAllowlistService::class.java))
             .daemon(false)
             .tag(serviceName)
-            .version(3)
+            .version(4)
             .processNameSuffix(serviceName)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -169,7 +172,14 @@ internal fun PhotoPickerSettingsDialog(activity: ComponentActivity, close: () ->
                                 scope.launch {
                                     try {
                                         allowlisted = withContext(Dispatchers.IO) {
-                                            connected.setAllowlisted(!current)
+                                            if (current) {
+                                                connected.removeFromAllowlist(preferences.getString(CREATED_OVERRIDE, null))
+                                                preferences.edit().remove(CREATED_OVERRIDE).apply()
+                                            } else {
+                                                val createdOverride = connected.allowlist()
+                                                preferences.edit().putString(CREATED_OVERRIDE, createdOverride).apply()
+                                            }
+                                            !current
                                         }
                                     } catch (e: CancellationException) {
                                         throw e

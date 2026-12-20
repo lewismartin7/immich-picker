@@ -17,7 +17,6 @@ class PhotoPickerAllowlistTest {
     private val allowlist = PhotoPickerAllowlist(
         packageName,
         waitForReadback = {},
-        readBase = { config[allowlistKey] },
         clearImmichSelection = {
             assertFalse((sticky ?: config[allowlistKey]).orEmpty().split(",").contains(packageName))
             selectionCleared = true
@@ -61,8 +60,8 @@ class PhotoPickerAllowlistTest {
     fun appendsPackageWithoutReplacingExistingEntriesOrDuplicatingIt() {
         config[allowlistKey] = "com.google.android.apps.photos.cloudpicker,another.provider"
         assertFalse(allowlist.isAllowlisted())
-        assertTrue(allowlist.setAllowlisted(true))
-        assertTrue(allowlist.setAllowlisted(true))
+        assertNull(allowlist.allowlist())
+        assertNull(allowlist.allowlist())
         assertTrue(allowlist.isAllowlisted())
         assertEquals("com.google.android.apps.photos.cloudpicker,another.provider,$packageName", config[allowlistKey])
         assertEquals(1, commands.count { it[0] == "put" })
@@ -71,23 +70,23 @@ class PhotoPickerAllowlistTest {
     @Test
     fun removesOnlyImmichEntriesFromTheLatestList() {
         config[allowlistKey] = "first.provider,$packageName,$packageName.cloud,$packageName.other,latest.provider"
-        assertFalse(allowlist.setAllowlisted(false))
+        allowlist.removeFromAllowlist(null)
         assertFalse(allowlist.isAllowlisted())
         assertEquals("first.provider,$packageName.other,latest.provider", config[allowlistKey])
     }
 
     @Test
     fun deletesTheOverrideWhenRemovingTheOnlyEntry() {
-        assertTrue(allowlist.setAllowlisted(true))
+        assertNull(allowlist.allowlist())
         assertEquals(packageName, config[allowlistKey])
-        assertFalse(allowlist.setAllowlisted(false))
+        allowlist.removeFromAllowlist(null)
         assertNull(config[allowlistKey])
     }
 
     @Test
     fun rejectsAWriteThatAndroidDoesNotRetain() {
         acceptWrites = false
-        val error = assertThrows(IOException::class.java) { allowlist.setAllowlisted(true) }
+        val error = assertThrows(IOException::class.java) { allowlist.allowlist() }
         assertTrue(error.message.orEmpty().contains("put mediaprovider $allowlistKey $packageName (exit 0)"))
         assertTrue(error.message.orEmpty().contains("Readback: device_config get mediaprovider $allowlistKey (exit 0): null"))
         assertTrue(error.message.orEmpty().contains("Sync mode: device_config get_sync_disabled_for_tests (exit 0): none"))
@@ -97,7 +96,7 @@ class PhotoPickerAllowlistTest {
     @Test
     fun doesNotOverrideTheDevicesCloudMediaFlag() {
         config["cloud_media_feature_enabled"] = "false"
-        assertThrows(IOException::class.java) { allowlist.setAllowlisted(true) }
+        assertThrows(IOException::class.java) { allowlist.allowlist() }
         assertTrue(commands.all { it[0] == "get" || it[0] == "get_sync_disabled_for_tests" })
     }
 
@@ -105,11 +104,12 @@ class PhotoPickerAllowlistTest {
     fun scopedOverrideSurvivesServerUpdateAndUndoRevealsTheLatestList() {
         supportsOverride = true
         config[allowlistKey] = "first.provider"
-        assertTrue(allowlist.setAllowlisted(true))
+        val createdOverride = allowlist.allowlist()
+        assertEquals("first.provider,$packageName", createdOverride)
         assertEquals("first.provider,$packageName", sticky)
         config[allowlistKey] = "first.provider,latest.provider"
         assertTrue(allowlist.isAllowlisted())
-        assertFalse(allowlist.setAllowlisted(false))
+        allowlist.removeFromAllowlist(createdOverride)
         assertFalse(allowlist.isAllowlisted())
         assertNull(sticky)
         assertEquals("first.provider,latest.provider", config[allowlistKey])
@@ -117,21 +117,38 @@ class PhotoPickerAllowlistTest {
     }
 
     @Test
-    fun refusesToReplaceAnExistingLocalOverride() {
+    fun appendsToAnExistingLocalOverrideAndUndoRestoresItsEntriesInOrder() {
         supportsOverride = true
+        config[allowlistKey] = "base.only,codes.dreaming.cloudmedia"
+        sticky = "codes.dreaming.cloudmedia,first.provider,codes.dreaming.cloudmedia"
+        val createdOverride = allowlist.allowlist()
+        assertNull(createdOverride)
+        assertEquals("codes.dreaming.cloudmedia,first.provider,$packageName", sticky)
+        assertNull(allowlist.allowlist())
+        assertEquals(1, commands.count { it[0] == "override" })
+        allowlist.removeFromAllowlist(createdOverride)
+        assertEquals("codes.dreaming.cloudmedia,first.provider", sticky)
+        assertEquals("base.only,codes.dreaming.cloudmedia", config[allowlistKey])
+    }
+
+    @Test
+    fun undoKeepsAPreexistingOverrideEvenWhenAllItsEntriesAreInTheBaseList() {
+        supportsOverride = true
+        config[allowlistKey] = "first.provider,base.only"
         sticky = "first.provider"
-        val error = assertThrows(IOException::class.java) { allowlist.setAllowlisted(true) }
-        assertTrue(error.message.orEmpty().contains("already has a local Photo Picker allowlist override"))
+        allowlist.removeFromAllowlist(allowlist.allowlist())
         assertEquals("first.provider", sticky)
+        assertFalse(commands.any { it[0] == "clear_override" })
     }
 
     @Test
     fun removalPreservesProvidersAddedToTheLocalOverride() {
         supportsOverride = true
         config[allowlistKey] = "first.provider,latest.provider"
+        val createdOverride = allowlist.allowlist()
         sticky = "first.provider,$packageName,external.provider"
-        assertFalse(allowlist.setAllowlisted(false))
-        assertEquals("first.provider,external.provider,latest.provider", sticky)
+        allowlist.removeFromAllowlist(createdOverride)
+        assertEquals("first.provider,external.provider", sticky)
         assertFalse(commands.any { it[0] == "clear_override" })
         assertTrue(selectionCleared)
     }
@@ -140,7 +157,7 @@ class PhotoPickerAllowlistTest {
     fun reportsAndroidsExactErrorEvenWithAZeroExitCode() {
         val output = "Error: must be root to write aconfig flag"
         overrideError = DeviceConfigResult("override mediaprovider $allowlistKey $packageName", 0, output)
-        val error = assertThrows(IOException::class.java) { allowlist.setAllowlisted(true) }
+        val error = assertThrows(IOException::class.java) { allowlist.allowlist() }
         assertTrue(error.message.orEmpty().contains("(exit 0): $output"))
         assertFalse(commands.any { it[0] == "put" })
     }

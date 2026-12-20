@@ -5,61 +5,50 @@ import java.io.IOException
 internal class PhotoPickerAllowlist(
     private val packageName: String,
     private val waitForReadback: () -> Unit = { Thread.sleep(150) },
-    private val readBase: () -> String?,
     private val clearImmichSelection: () -> Unit,
     private val deviceConfig: (List<String>) -> DeviceConfigResult,
 ) {
     fun isAllowlisted(): Boolean = diagnose { entries(get(ALLOWLIST)).any(::isImmichEntry) }
 
-    fun setAllowlisted(enabled: Boolean): Boolean = diagnose {
-        val current = entries(get(ALLOWLIST))
-        if (enabled) {
-            if (get(FEATURE_FLAG).equals("false", ignoreCase = true)) {
-                throw IOException("This device has disabled Photo Picker cloud media.")
-            }
-            if (packageName !in current) {
-                val existing = run("get", OVERRIDES, "$NAMESPACE:$ALLOWLIST").value
-                if (existing != null) {
-                    throw IOException("Android already has a local Photo Picker allowlist override: ${existing.ifEmpty { "(empty)" }}. Immich Picker did not replace it.")
-                }
-                val updated = (current + packageName).joinToString(",")
-                val write = run("override", NAMESPACE, ALLOWLIST, updated)
-                if (write.unsupported) {
-                    writeBase(updated)
-                } else {
-                    write.value
-                    verify(write) { it == updated }
-                }
-            }
-        } else {
-            if (current.any(::isImmichEntry)) {
-                removeFromAllowlist(current)
-            }
-            clearImmichSelection()
+    fun allowlist(): String? = diagnose {
+        if (get(FEATURE_FLAG).equals("false", ignoreCase = true)) {
+            throw IOException("This device has disabled Photo Picker cloud media.")
         }
-        enabled
+        val existing = getOverride()
+        val current = entries(existing ?: get(ALLOWLIST))
+        if (current.any(::isImmichEntry)) return@diagnose null
+
+        val updated = (current.distinct() + packageName).joinToString(",")
+        val write = run("override", NAMESPACE, ALLOWLIST, updated)
+        if (existing == null && write.unsupported) {
+            writeBase(updated)
+            null
+        } else {
+            write.value
+            verify(write) { it == updated }
+            updated.takeIf { existing == null }
+        }
     }
 
-    private fun removeFromAllowlist(current: List<String>) {
-        val existing = run("get", OVERRIDES, "$NAMESPACE:$ALLOWLIST").value
-        if (existing != null && entries(existing).any(::isImmichEntry)) {
-            val base = entries(readBase())
-            val remaining = entries(existing).filterNot(::isImmichEntry)
-            if (remaining.any { it !in base }) {
-                val updated = (remaining + base.filterNot(::isImmichEntry).filterNot { it in remaining })
-                    .joinToString(",")
+    fun removeFromAllowlist(createdOverride: String?) = diagnose {
+        val existing = getOverride()
+        if (existing != null) {
+            val current = entries(existing)
+            if (current.any(::isImmichEntry) && existing == createdOverride) {
+                val clear = run("clear_override", NAMESPACE, ALLOWLIST)
+                clear.value
+                verify(clear, namespace = OVERRIDES, key = OVERRIDE_KEY) { it == null }
+                removeFromBase(entries(get(ALLOWLIST)))
+            } else if (current.any(::isImmichEntry)) {
+                val updated = current.filterNot(::isImmichEntry).joinToString(",")
                 val write = run("override", NAMESPACE, ALLOWLIST, updated)
                 write.value
                 verify(write) { it == updated }
-            } else {
-                val clear = run("clear_override", NAMESPACE, ALLOWLIST)
-                clear.value
-                verify(clear, namespace = OVERRIDES, key = "$NAMESPACE:$ALLOWLIST") { it == null }
-                removeFromBase(entries(get(ALLOWLIST)))
             }
         } else {
-            removeFromBase(current)
+            removeFromBase(entries(get(ALLOWLIST)))
         }
+        clearImmichSelection()
     }
 
     private fun removeFromBase(current: List<String>) {
@@ -108,6 +97,8 @@ internal class PhotoPickerAllowlist(
 
     private fun get(key: String): String? = run("get", NAMESPACE, key).value
 
+    private fun getOverride(): String? = run("get", OVERRIDES, OVERRIDE_KEY).value
+
     private fun run(vararg args: String): DeviceConfigResult = deviceConfig(args.toList())
 
     private fun entries(list: String?): List<String> = list.orEmpty().split(',').filter { it.isNotEmpty() }
@@ -118,6 +109,7 @@ internal class PhotoPickerAllowlist(
         const val NAMESPACE = "mediaprovider"
         const val ALLOWLIST = "allowed_cloud_providers"
         const val OVERRIDES = "device_config_overrides"
+        const val OVERRIDE_KEY = "$NAMESPACE:$ALLOWLIST"
         const val FEATURE_FLAG = "cloud_media_feature_enabled"
     }
 }
