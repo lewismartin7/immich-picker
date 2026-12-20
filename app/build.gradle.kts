@@ -3,6 +3,30 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
 }
 
+fun buildConfigValue(propertyName: String, envName: String): String? =
+    providers.gradleProperty(propertyName).orNull?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable(envName).orNull?.takeIf { it.isNotBlank() }
+
+val resolvedVersionCode = buildConfigValue("versionCode", "VERSION_CODE")?.let { raw ->
+    raw.toIntOrNull()?.takeIf { it > 0 }
+        ?: error("versionCode/VERSION_CODE must be a positive integer, got '$raw'")
+} ?: 1
+
+val resolvedVersionName = buildConfigValue("versionName", "VERSION_NAME")
+    ?: providers.gradleProperty("app.versionName").orNull?.takeIf { it.isNotBlank() }
+    ?: "0.3.0"
+
+val signingStoreFile = buildConfigValue("signingStoreFile", "SIGNING_STORE_FILE")
+val signingStorePassword = buildConfigValue("signingStorePassword", "SIGNING_STORE_PASSWORD")
+val signingKeyAlias = buildConfigValue("signingKeyAlias", "SIGNING_KEY_ALIAS")
+val signingKeyPassword = buildConfigValue("signingKeyPassword", "SIGNING_KEY_PASSWORD")
+
+val signingValues = listOf(signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword)
+val hasReleaseSigning = signingValues.all { it != null }
+check(hasReleaseSigning || signingValues.all { it == null }) {
+    "Partial release signing configuration: set all of SIGNING_STORE_FILE, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD."
+}
+
 android {
     namespace = "app.immichpicker"
     compileSdk = 37
@@ -11,8 +35,31 @@ android {
         applicationId = "app.immichpicker"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            val keystoreFile = rootProject.file(signingStoreFile!!)
+            check(keystoreFile.isFile) { "Signing keystore not found at ${keystoreFile.path}" }
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     buildFeatures {
