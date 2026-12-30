@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a reproducible problem in this project.
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples only. Omit credentials, private data, internal URLs and identifying details.
+  - type: textarea
+    id: observed-behaviour
+    attributes:
+      label: Observed behaviour
+      description: What happened? Include synthetic values and units where relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: expected-behaviour
+    attributes:
+      label: Expected behaviour
+      description: What should have happened?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Describe steps using disposable storage. Include the browser and viewport for display issues.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Who is affected? Is there a workaround?
+    validations:
+      required: true
+  - type: textarea
+    id: regression-checks
+    attributes:
+      label: Regression checks
+      description: List acceptance criteria and checks for related behaviour.
+    validations:
+      required: true
