@@ -1,0 +1,41 @@
+name: Feature request
+description: Describe an improvement and how to verify it.
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples only. Omit credentials, private data, internal URLs and identifying details.
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective
+      description: What should someone be able to do after this change?
+    validations:
+      required: true
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Requirements
+      description: Describe the affected components and expected behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints-and-decisions
+    attributes:
+      label: Constraints and decisions
+      description: What should stay unchanged? Which choices need the owner?
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: List observable outcomes as Markdown checkboxes.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation
+      description: Which isolated checks will demonstrate success?
+    validations:
+      required: true

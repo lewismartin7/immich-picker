@@ -1,0 +1,34 @@
+name: Investigation
+description: Gather evidence for a decision without implementing changes.
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples only. Omit credentials, private data, internal URLs and identifying details.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What choice must the owner make?
+    validations:
+      required: true
+  - type: textarea
+    id: context-and-limits
+    attributes:
+      label: Context and limits
+      description: Include existing evidence, constraints and what is outside scope.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: Which alternatives should we compare? Consider compatibility and recovery for data changes.
+    validations:
+      required: false
+  - type: textarea
+    id: expected-outcome
+    attributes:
+      label: Expected outcome
+      description: What evidence and recommendation will help the owner decide? Record the decision separately. Implementation needs separate approval.
+    validations:
+      required: true

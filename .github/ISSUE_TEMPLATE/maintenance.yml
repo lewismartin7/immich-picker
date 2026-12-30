@@ -1,0 +1,41 @@
+name: Maintenance or infrastructure
+description: Plan upkeep and identify operational risks.
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples only. Omit credentials, private data, internal URLs and identifying details.
+  - type: textarea
+    id: objective-and-current-state
+    attributes:
+      label: Objective and current state
+      description: What needs attention and why?
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-change
+    attributes:
+      label: Proposed change
+      description: Identify affected files or systems and exclusions.
+    validations:
+      required: true
+  - type: textarea
+    id: risk-and-rollback
+    attributes:
+      label: Risk and rollback
+      description: Describe impact on data, access and existing users. Explain recovery if the change fails.
+    validations:
+      required: true
+  - type: textarea
+    id: approval-boundaries
+    attributes:
+      label: Approval boundaries
+      description: Identify actions needing separate authorization. This report grants no access or deployment approval.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-and-validation
+    attributes:
+      label: Acceptance and validation
+      description: List success criteria, isolated checks and any deferred live checks.
+    validations:
+      required: true
